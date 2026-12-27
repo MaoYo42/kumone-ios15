@@ -1,17 +1,12 @@
-// render-app-icon.swift — the Kumone app icon, drawn with CoreGraphics so the
-// source of truth is geometry, not a bitmap.
+// render-app-icon.swift — Apple Music-inspired Kumone app icon, drawn with CoreGraphics.
 //
 // Usage:
-//   xcrun --toolchain com.apple.dt.toolchain.XcodeDefault swift Scripts/render-app-icon.swift <outdir>
+//   xcrun swift Scripts/render-app-icon.swift <outdir>
 //
 // Writes three 1024x1024 PNGs:
-//   Background.png  opaque vermilion gradient      -> AppIcon.icon/Assets/ (back layer)
-//   Mark.png        transparent white K            -> AppIcon.icon/Assets/ (front layer, glass)
-//   AppIcon.png     opaque composite, no alpha     -> ios/KumoneIOS/Assets.xcassets/AppIcon.appiconset/
-//
-// The K is three equal 128pt strokes with round caps; its bounding box
-// (308..716 x 236..788) is centred on the 1024 grid. The vermilion is the
-// app accent (#EC4949 / #C92929) lifted slightly at the top.
+//   Background.png  opaque coral-crimson gradient   -> AppIcon.icon/Assets/
+//   Mark.png        transparent white beamed note   -> AppIcon.icon/Assets/
+//   AppIcon.png     opaque composite, no alpha      -> ios/KumoneIOS/Assets.xcassets/AppIcon.appiconset/
 import Foundation
 import CoreGraphics
 import ImageIO
@@ -32,7 +27,6 @@ func context(opaque: Bool) -> CGContext {
     let info: CGImageAlphaInfo = opaque ? .noneSkipLast : .premultipliedLast
     let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info.rawValue)!
-    // Flip so the drawing code can use the 1024 grid with y down, as in the design sheet.
     ctx.translateBy(x: 0, y: CGFloat(size))
     ctx.scaleBy(x: 1, y: -1)
     ctx.setAllowsAntialiasing(true)
@@ -42,24 +36,117 @@ func context(opaque: Bool) -> CGContext {
 
 func drawBackground(_ ctx: CGContext) {
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
-    // Vermilion: the app's accent (#EC4949 / #C92929) lifted slightly at the top.
-    let base = CGGradient(colorsSpace: space, colors: [hex(0xF0564A), hex(0xC32B22)] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(base, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: CGFloat(size)), options: [])
-    // Top sheen, 10% white fading out by 55%: depth without a visible band.
-    let sheen = CGGradient(colorsSpace: space, colors: [hex(0xFFFFFF, 0.10), hex(0xFFFFFF, 0)] as CFArray, locations: [0, 0.55])!
-    ctx.drawLinearGradient(sheen, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: CGFloat(size)), options: [])
+    // Apple Music style vibrant pink-coral to crimson gradient
+    let base = CGGradient(
+        colorsSpace: space,
+        colors: [hex(0xFC5C7D), hex(0xFA233B), hex(0xD91636)] as CFArray,
+        locations: [0.0, 0.52, 1.0]
+    )!
+    ctx.drawLinearGradient(base, start: CGPoint(x: 512, y: 0), end: CGPoint(x: 512, y: CGFloat(size)), options: [])
+    // Subtle top sheen
+    let sheen = CGGradient(
+        colorsSpace: space,
+        colors: [hex(0xFFFFFF, 0.14), hex(0xFFFFFF, 0.0)] as CFArray,
+        locations: [0.0, 0.45]
+    )!
+    ctx.drawLinearGradient(sheen, start: CGPoint(x: 512, y: 0), end: CGPoint(x: 512, y: CGFloat(size)), options: [])
 }
 
-func drawK(_ ctx: CGContext) {
-    // Three equal strokes of 128, round caps and joins; bounding box 308..716 x 236..788, centred on (512, 512).
-    ctx.setStrokeColor(hex(0xFFFFFF))
-    ctx.setLineWidth(128)
-    ctx.setLineCap(.round)
-    ctx.setLineJoin(.round)
-    ctx.move(to: CGPoint(x: 372, y: 300)); ctx.addLine(to: CGPoint(x: 372, y: 724))
-    ctx.move(to: CGPoint(x: 372, y: 512)); ctx.addLine(to: CGPoint(x: 652, y: 300))
-    ctx.move(to: CGPoint(x: 372, y: 512)); ctx.addLine(to: CGPoint(x: 652, y: 724))
-    ctx.strokePath()
+func makeBeamedNotePath() -> CGPath {
+    // Classic Apple Music double beamed eighth-note proportions on 1024x1024 grid.
+    // Visual bounding box roughly x: 220..760, y: 205..820 (slightly left-shifted for optical balance).
+    let path = CGMutablePath()
+
+    let stemWidth: CGFloat = 68
+    let leftStemRightX: CGFloat = 436
+    let leftStemLeftX: CGFloat = leftStemRightX - stemWidth
+
+    let rightStemRightX: CGFloat = 758
+    let rightStemLeftX: CGFloat = rightStemRightX - stemWidth
+
+    // Slanted top beam (rises from left to right)
+    let beamHeight: CGFloat = 112
+    let beamTopLeftY: CGFloat = 266
+    let beamTopRightY: CGFloat = 198
+    let cornerR: CGFloat = 24
+
+    // Stem bottoms tuck smoothly inside the right edge of each notehead
+    let leftHeadCenter = CGPoint(x: 322, y: 726)
+    let rightHeadCenter = CGPoint(x: 644, y: 660)
+    let headRx: CGFloat = 114
+    let headRy: CGFloat = 88
+    let headAngle: CGFloat = -0.26 // ~ -15 degrees
+
+    // 1. Draw the unified top beam + two stems as one crisp polygon with rounded top corners
+    let framePath = CGMutablePath()
+    // Start at bottom-left of left stem (tucked cleanly inside notehead)
+    framePath.move(to: CGPoint(x: leftStemLeftX, y: leftHeadCenter.y - 12))
+    // Up left outer edge to top-left corner of beam
+    framePath.addArc(
+        tangent1End: CGPoint(x: leftStemLeftX, y: beamTopLeftY),
+        tangent2End: CGPoint(x: rightStemRightX, y: beamTopRightY),
+        radius: cornerR
+    )
+    // Across top of beam to top-right corner
+    framePath.addArc(
+        tangent1End: CGPoint(x: rightStemRightX, y: beamTopRightY),
+        tangent2End: CGPoint(x: rightStemRightX, y: rightHeadCenter.y - 12),
+        radius: cornerR
+    )
+    // Down right outer edge of right stem
+    framePath.addLine(to: CGPoint(x: rightStemRightX, y: rightHeadCenter.y - 12))
+    // Bottom of right stem
+    framePath.addLine(to: CGPoint(x: rightStemLeftX, y: rightHeadCenter.y - 12))
+    // Up inner edge of right stem to underside of beam
+    let rightBeamBottomY = beamTopRightY + beamHeight + (rightStemRightX - rightStemLeftX) * ((beamTopLeftY - beamTopRightY) / (rightStemRightX - leftStemLeftX))
+    let leftBeamBottomY = beamTopLeftY + beamHeight - (leftStemRightX - leftStemLeftX) * ((beamTopLeftY - beamTopRightY) / (rightStemRightX - leftStemLeftX))
+    framePath.addArc(
+        tangent1End: CGPoint(x: rightStemLeftX, y: rightBeamBottomY),
+        tangent2End: CGPoint(x: leftStemRightX, y: leftBeamBottomY),
+        radius: 14
+    )
+    framePath.addArc(
+        tangent1End: CGPoint(x: leftStemRightX, y: leftBeamBottomY),
+        tangent2End: CGPoint(x: leftStemRightX, y: leftHeadCenter.y - 12),
+        radius: 14
+    )
+    // Down inner edge of left stem
+    framePath.addLine(to: CGPoint(x: leftStemRightX, y: leftHeadCenter.y - 12))
+    framePath.closeSubpath()
+
+    path.addPath(framePath)
+
+    // 2. Left tilted oval notehead
+    var tLeft = CGAffineTransform(translationX: leftHeadCenter.x, y: leftHeadCenter.y)
+        .rotated(by: headAngle)
+    let leftOval = CGPath(
+        ellipseIn: CGRect(x: -headRx, y: -headRy, width: headRx * 2, height: headRy * 2),
+        transform: &tLeft
+    )
+    path.addPath(leftOval)
+
+    // 3. Right tilted oval notehead
+    var tRight = CGAffineTransform(translationX: rightHeadCenter.x, y: rightHeadCenter.y)
+        .rotated(by: headAngle)
+    let rightOval = CGPath(
+        ellipseIn: CGRect(x: -headRx, y: -headRy, width: headRx * 2, height: headRy * 2),
+        transform: &tRight
+    )
+    path.addPath(rightOval)
+
+    return path
+}
+
+func drawMusicNote(_ ctx: CGContext, withShadow: Bool) {
+    let notePath = makeBeamedNotePath()
+    ctx.saveGState()
+    if withShadow {
+        ctx.setShadow(offset: CGSize(width: 0, height: 14), blur: 28, color: hex(0x6E0014, 0.24))
+    }
+    ctx.addPath(notePath)
+    ctx.setFillColor(hex(0xFFFFFF))
+    ctx.fillPath()
+    ctx.restoreGState()
 }
 
 func write(_ ctx: CGContext, _ name: String) {
@@ -72,5 +159,5 @@ func write(_ ctx: CGContext, _ name: String) {
 }
 
 let bg = context(opaque: true); drawBackground(bg); write(bg, "Background.png")
-let mark = context(opaque: false); drawK(mark); write(mark, "Mark.png")
-let composite = context(opaque: true); drawBackground(composite); drawK(composite); write(composite, "AppIcon.png")
+let mark = context(opaque: false); drawMusicNote(mark, withShadow: false); write(mark, "Mark.png")
+let composite = context(opaque: true); drawBackground(composite); drawMusicNote(composite, withShadow: true); write(composite, "AppIcon.png")
